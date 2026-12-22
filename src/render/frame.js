@@ -62,7 +62,7 @@ export function computeFrame(E, V, S, dt, env = {}) {
   if (E.dropEvent && S.dropColorJump) V.hueKick = glassy ? 1.1 : 0.7;
 
   // Each band has its own job, so bass, voice and hi-hats are told apart on screen:
-  // - Bass (level and kicks): size and zoom of the colours, the pulse of the ground.
+  // - Bass (level and kicks; the beat alone where the low end is out): size and zoom of the colours, the pulse of the ground.
   // - Mids (voice, melody, snare): the shapes bend and the colours flow faster.
   // - Highs (hi-hats, cymbals): a fine twinkle inside the colours, plus the gloss in Glas.
   const flowSpeed = (0.05 + 0.3 * d + (0.15 * E.eFast * r + 0.55 * E.pulse * d * r) * S.peakSpeed
@@ -71,13 +71,13 @@ export function computeFrame(E, V, S, dt, env = {}) {
   V.flow += flowSpeed * dt;
 
   const zoomBase = (1.05 + 0.75 * d) / S.size;
-  const zoomTarget = zoomBase * Math.max(0.3, 1 - 0.22 * E.meter[0] * r * bi) * Math.max(0.3, 1 - 0.2 * E.pulse * r * bp);
+  const zoomTarget = zoomBase * Math.max(0.3, 1 - 0.22 * E.body * r * bi) * Math.max(0.3, 1 - 0.2 * E.pulse * r * bp);
   // Fast toward a hit (the picture jumps with the kick), slow back out of it.
   V.zoom = ema(V.zoom, zoomTarget, dt, zoomTarget < V.zoom ? 0.01 : 0.15);
   V.warp = ema(V.warp, (0.35 + 0.6 * E.meter[1] * r * mi + 0.35 * E.snap * r * mi + 0.4 * d) * S.form, dt, E.snap > 0.3 ? 0.08 : 0.4);
   V.sharp = ema(V.sharp, 3.2 + 3.0 * d, dt, 1.5);
   // Minimal: bass makes the colour clouds swell, each kick gives a short push.
-  const sizeTarget = (0.17 + 0.065 * E.meter[0] * r * bi + 0.08 * E.pulse * r * bp) * S.size;
+  const sizeTarget = (0.17 + 0.065 * E.body * r * bi + 0.08 * E.pulse * r * bp) * S.size;
   V.size = ema(V.size, sizeTarget, dt, sizeTarget > V.size ? 0.008 : 0.09);
 
   // Hue: up to 0.3 the palette only sways around itself; above that it slowly

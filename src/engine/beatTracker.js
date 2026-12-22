@@ -30,6 +30,10 @@ const PLL_GAIN = 1.5; // per second: how fast the clock moves toward the measure
 const STABLE_FOR = 2; // seconds the same tempo must come out before the clock starts
 const CHALLENGE_FOR = 4; // seconds a different tempo must win before it replaces the held one
 const HIT_MIN = Number(globalThis.process?.env?.HMIN || 1.5), HIT_SPAN = 2; // dB per bin: bass flux that counts as a beat still playing
+const PERC_MIN = 2, PERC_SPAN = 1.5; // the same for mids and highs, in third octaves; dense noise alone stays below
+const AGREE_FOR = 6; // seconds of the same tempo that count as clear repetition
+const PERC_SLOTS = 8; // places within a beat where percussion is looked for
+const PERC_ON = 0.5, PERC_OFF = 0.12; // periodicity from which percussion alone counts as a beat, and below which not any more
 const HOLD_MAX = 30; // seconds without any beat before the held tempo is given up
 // The onsets arrive about 20 ms after the sound (analysis window), and the picture
 // shows a frame later: the beat clock fires this much early, so pulses land on the beat.
@@ -37,16 +41,16 @@ export const BEAT_LEAD = 0.03;
 
 export function createBeatTracker() {
   return {
-    odf: new Float32Array(N), bassOdf: new Float32Array(N), midOdf: new Float32Array(N), rawBass: new Float32Array(N),
-    head: 0, filled: 0, slotT: 0, acc: 0, accBass: 0, accMid: 0, accRaw: 0, bassHits: [],
+    odf: new Float32Array(N), bassOdf: new Float32Array(N), midOdf: new Float32Array(N), rawBass: new Float32Array(N), rawPerc: new Float32Array(N),
+    head: 0, filled: 0, slotT: 0, acc: 0, accBass: 0, accMid: 0, accRaw: 0, accPerc: 0, bassHits: [], percHits: [], percRuns: false, percFor: 0, agreeFor: 0,
     avg: [0.5, 0.5, 0.5],
     ac: new Float64Array(MAX_LAG + 2), lin: new Float64Array(N),
-    nextEstimate: 0, est: 0, stable: 0, seed: 0, challenger: 0, challengeFor: 0,
+    nextEstimate: 0, est: 0, heldFit: 0, stable: 0, seed: 0, challenger: 0, challengeFor: 0,
     state: 'search', since: 0, quality: 0, snap: false, offFor: 0, misfit: 0, heldSince: 0, fits: [], fitChecks: [],
     bpm: 0, period: 0.5, phase: 0, conf: 0, periodicity: 0, strength: 0,
     event: false, downbeat: false, index: 0, barBeat: 0, lastEvent: -10, now: 0,
     slots: [0, 0, 0, 0], one: 0, oneFixed: false, pending: [], quietFor: 0,
-    hold: 0, bassEvidence: 0, lastBeatNo: null,
+    hold: 0, bassHold: 0, percHold: 0, bassEvidence: 0, percEvidence: 0, lastBeatNo: null,
   };
 }
 
@@ -124,6 +128,9 @@ function estimateTempo(T) {
   }
   T.periodicity = Math.max(0, Math.min(c1, c2)) / (e || 1e-9);
 
+  // How well the tempo the clock runs at still explains the same sound (1: as well).
+  T.heldFit = T.bpm ? Math.max(score(T.bpm - 0.5), score(T.bpm), score(T.bpm + 0.5)) / bestS : 0;
+
   T.est = best;
   chooseTempo(T, best);
 }
@@ -153,10 +160,12 @@ function chooseTempo(T, best) {
     T.bpm += (best - T.bpm) * 0.1; // small drifts
     T.challenger = 0;
   } else if (!related(best, T.bpm) && T.periodicity > 0.35) {
-    // A clearly different tempo, the same for several seconds: a new song.
+    // A clearly different tempo, the same for several seconds: a new song. While the held
+    // one still fits nearly as well it takes longer: steady sixteenths also fit 4/5 of
+    // the tempo, and the estimate then jumps there for a few seconds.
     if (T.challenger && near(best, T.challenger, 0.015)) T.challengeFor += 0.25;
     else { T.challenger = best; T.challengeFor = 0; }
-    if (T.challengeFor >= CHALLENGE_FOR) {
+    if (T.challengeFor >= (T.heldFit > 0.6 ? 2.5 : 1) * CHALLENGE_FOR) {
       T.bpm = best;
       T.challenger = 0;
       T.state = 'locked';
@@ -199,24 +208,26 @@ export function updateBeat(T, flux, dt, quiet) {
   T.event = false;
   T.downbeat = false;
 
-  // Onset strength: each band against its own recent average, bass first.
+  // Onset strength: how far each band stands above its own recent average, bass first.
+  // What is there all the time (a wall of distortion) counts nothing.
   const raw = [flux.bass, flux.mid, flux.high];
   const rel = raw.map((v, i) => {
     T.avg[i] += (v - T.avg[i]) * (1 - Math.exp(-dt / 3));
-    return v / Math.max(0.05, T.avg[i]);
+    return Math.max(0, v / Math.max(0.05, T.avg[i]) - 1);
   });
   const o = quiet ? 0 : rel[0] + rel[1] + 0.5 * rel[2];
   T.acc = Math.max(T.acc, o);
   T.accBass = Math.max(T.accBass, quiet ? 0 : rel[0]);
   T.accMid = Math.max(T.accMid, quiet ? 0 : rel[1]);
   T.accRaw = Math.max(T.accRaw, quiet ? 0 : raw[0]);
+  T.accPerc = Math.max(T.accPerc, quiet ? 0 : flux.perc || 0);
   T.slotT += dt * RATE;
   while (T.slotT >= 1) {
-    T.odf[T.head] = T.acc; T.bassOdf[T.head] = T.accBass; T.midOdf[T.head] = T.accMid; T.rawBass[T.head] = T.accRaw;
+    T.odf[T.head] = T.acc; T.bassOdf[T.head] = T.accBass; T.midOdf[T.head] = T.accMid; T.rawBass[T.head] = T.accRaw; T.rawPerc[T.head] = T.accPerc;
     T.head = (T.head + 1) % N;
     T.filled = Math.min(N, T.filled + 1);
     T.slotT -= 1;
-    if (T.slotT < 1) { T.acc = 0; T.accBass = 0; T.accMid = 0; T.accRaw = 0; }
+    if (T.slotT < 1) { T.acc = 0; T.accBass = 0; T.accMid = 0; T.accRaw = 0; T.accPerc = 0; }
   }
 
   T.quietFor = quiet ? T.quietFor + dt : 0;
@@ -234,11 +245,25 @@ export function updateBeat(T, flux, dt, quiet) {
   // picture goes quiet three beats after the bass stops.
   const h = [...T.bassHits].sort((x, y) => y - x);
   T.bassEvidence = h.length < 4 ? 0 : h[1];
-  T.hold = clampN((T.bassEvidence - HIT_MIN) / HIT_SPAN, 0, 1);
+  T.bassHold = clampN((T.bassEvidence - HIT_MIN) / HIT_SPAN, 0, 1);
+  // Techno often takes the low end out for half a minute while claps, hi-hats and
+  // distorted percussion go on just as loud. That is still a beat: hits in the mids or
+  // highs at the same place in three of the last four beats (on the beat, on the
+  // offbeat, on a sixteenth), in music that repeats clearly at this tempo. A voice or a
+  // pad has no such hits, or they fall anywhere. In a dense stretch the repetition is hard to see within four seconds; then
+  // it counts that the search over eight seconds keeps finding the very same tempo.
+  T.agreeFor = near(T.est || 1, T.bpm, 0.01) ? T.agreeFor + dt : 0;
+  const repeats = T.periodicity > PERC_ON || T.agreeFor > AGREE_FOR;
+  if (repeats) T.percRuns = true;
+  else if (T.periodicity < PERC_OFF && !T.agreeFor) T.percRuns = false;
+  const perc = T.percRuns ? clampN((T.percEvidence - PERC_MIN) / PERC_SPAN, 0, 1) : 0;
+  T.percHold += (perc - T.percHold) * (1 - Math.exp(-dt / (perc > T.percHold ? 0.3 : 1)));
+  T.percFor = T.percHold > 0.6 && repeats ? T.percFor + dt : 0;
+  T.hold = Math.max(T.bassHold, T.percHold);
   const q = T.quality * (T.state === 'search' ? 1 : Math.max(0.3, T.hold));
   T.conf += (q - T.conf) * (1 - Math.exp(-dt / (q > T.conf ? 0.6 : 1.5)));
 
-  const misfit = T.state !== 'search' && T.est && !related(T.est, T.bpm) && T.periodicity > 0.5 && T.strength < 2.4;
+  const misfit = T.state !== 'search' && T.est && !related(T.est, T.bpm) && T.periodicity > 0.5 && T.strength < 3.2;
   T.misfit = misfit ? T.misfit + dt : 0;
 
   // States. Search: no beat shown yet. Locked: the clock runs and the picture pulses.
@@ -249,8 +274,10 @@ export function updateBeat(T, flux, dt, quiet) {
     if (T.state !== 'search') resetBeat(T);
   } else if (T.state === 'search') {
     // A tempo remembered for this song needs less proof: beats on its grid are enough.
-    const seeded = T.seed && near(T.bpm, T.seed, 0.02) && T.strength > 3;
-    if (T.hold > 0.6 && (seeded || (T.stable >= STABLE_FOR && T.conf > 0.4) || (T.stable >= 1 && T.conf > 0.7))) {
+    const seeded = T.seed && near(T.bpm, T.seed, 0.02) && T.strength > 4;
+    // Without any bass it has to go on for a while: a voice can hit a grid by chance.
+    const heard = T.bassHold > 0.6 || T.percFor > STABLE_FOR;
+    if (heard && (seeded || (T.stable >= STABLE_FOR && T.conf > 0.4) || (T.stable >= 1 && T.conf > 0.7))) {
       T.state = 'locked';
       T.since = T.now;
       T.snap = true;
@@ -268,6 +295,9 @@ export function updateBeat(T, flux, dt, quiet) {
     const steady = T.bassHits.length === 4 && Math.min(...T.bassHits.slice(1)) > HIT_MIN;
     const fits = T.fits.length === 4 && T.fits[1] + T.fits[2] + T.fits[3] === 3;
     if (steady && fits) T.state = 'locked';
+    // Or percussion that goes on at the held tempo. Its strongest hits may sit between
+    // the beats, so the phase is taken anew.
+    else if (T.percFor > STABLE_FOR && T.agreeFor > STABLE_FOR) { T.state = 'locked'; T.snap = true; }
     else if (T.now - T.heldSince > HOLD_MAX) resetBeat(T);
   }
 
@@ -329,8 +359,19 @@ export function updateBeat(T, flux, dt, quiet) {
     }
     // Was there a kick or a bass note anywhere in this beat? In dB per bin, so it does
     // not depend on the volume, and only where the bass band is present at all.
+    const span = (60 * RATE) / T.bpm;
     let bassHit = 0;
-    for (let b = 0; b < (60 * RATE) / T.bpm; b++) bassHit = Math.max(bassHit, past(T, T.rawBass, b));
+    for (let b = 0; b < span; b++) bassHit = Math.max(bassHit, past(T, T.rawBass, b));
+    // The strongest percussion hit in each eighth of this beat.
+    T.percHits.push(Array.from({ length: PERC_SLOTS }, (_, k) => {
+      let v = 0;
+      for (let b = Math.floor((k * span) / PERC_SLOTS); b <= ((k + 1) * span) / PERC_SLOTS; b++) v = Math.max(v, past(T, T.rawPerc, b));
+      return v;
+    }));
+    if (T.percHits.length > 4) T.percHits.shift();
+    // Per place the third strongest of the four beats, then the clearest place.
+    T.percEvidence = T.percHits.length < 4 ? 0
+      : Math.max(...T.percHits[0].map((_, k) => T.percHits.map((h) => h[k]).sort((x, y) => y - x)[2]));
     T.bassHits.push(bassHit);
     if (T.bassHits.length > 4) T.bassHits.shift();
     for (let s = 0; s < 4; s++) T.slots[s] *= s === slot ? 0.8 : 1;
@@ -357,10 +398,10 @@ export function startBar(T, manual = false) {
 export function resetBeat(T, seed = 0, keepHistory = false) {
   Object.assign(T, {
     state: 'search', bpm: 0, est: 0, stable: 0, challenger: 0, challengeFor: 0, conf: 0, quality: 0,
-    bassHits: [], fits: [], fitChecks: [], hold: 0, offFor: 0, misfit: 0, seed, since: T.now,
+    bassHits: [], percHits: [], percRuns: false, percFor: 0, agreeFor: 0, fits: [], fitChecks: [], hold: 0, bassHold: 0, percHold: 0, offFor: 0, misfit: 0, seed, since: T.now,
     slots: [0, 0, 0, 0], one: 0, oneFixed: false, pending: [], nextEstimate: 0,
   });
-  if (!keepHistory) Object.assign(T, { filled: 0, slotT: 0, acc: 0, accBass: 0, accMid: 0, accRaw: 0 });
+  if (!keepHistory) Object.assign(T, { filled: 0, slotT: 0, acc: 0, accBass: 0, accMid: 0, accRaw: 0, accPerc: 0 });
   // A remembered tempo: run the clock at it right away, the phase follows the kicks.
   if (seed) { T.bpm = seed; T.stable = STABLE_FOR; }
 }

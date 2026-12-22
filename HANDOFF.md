@@ -15,6 +15,18 @@ Format:
 
 ---
 
+## 2026-12-22 · Claude · `claude/project-thread-ejh14r` (von `feat/liquid-glass-ui`)
+
+**Geändert:** Bild und LEDs schlafen in gleichbleibend lauten Techno-/Schranz-Parts nicht mehr ein.
+- Ursache 1: Puls, Größe, Drive und Lichter hingen allein am Band 35–100 Hz. Ohne Tiefbass ging der Takt auf „gehalten“, alles stand. Jetzt trägt auch Percussion den Takt (`beatTracker.js`, `audioEngine.js`, `frame.js`, `lightSync.js`).
+- Ursache 2: Flux pro FFT-Bin ging in verzerrtem Klang im Rauschen unter, der Takt rastete nicht ein. Jetzt Terzbänder (`analysis.js`), und die Onset-Stärke zählt nur, was über dem eigenen Mittel liegt.
+- Gemessen an 10 echten Tracks (Techno/Schranz, je bis 4,5 min): Bild steht 8,2 % → 0,8 % der Zeit, LEDs 10,3 % → 0,7 %, Takt eingerastet 56 % → 92 %. Weitere 11 Aufnahmen als Gegenprobe, ohne neue Fehlpulse bei Ambient und Sprache. Latenz unverändert.
+- Neuer Test `scripts/test-energy.mjs`.
+
+**Offen:**
+- Fabians Test mit seinen Songs und der echten LED-Kette.
+- Bei extrem plattgepresstem Schranz kann das Tempo als 2/3 (z. B. 109 statt 164 BPM) oder halb erkannt werden; das Bild bleibt trotzdem in Bewegung.
+
 ## 2026-11-23 · Gemini (Antigravity Swarm) · main + feat/liquid-glass-ui
 
 **Geändert (`main`, Commit `7bef3e5`):** `origin/claude/project-thread-y9iola` (`82defae`, Takt-Uhr & Takt-Ansicht) per Fast-Forward in `main` gemergt; gemeinsamen Agenten-Kontext (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `HANDOFF.md`, `.agent/rules/agents-md.md`), Skill `.agent/skills/govee-lights/SKILL.md`, `design/liquid-glass/` und `.gitignore` (`/skills`) committet und nach `origin/main` gepusht.

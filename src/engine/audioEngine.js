@@ -18,6 +18,14 @@
 //   clear beat it comes from the kicks as they are detected.
 // - Drive: the character of the music from calm (0) to peak (1), read from rhythmic
 //   density and kick hardness rather than loudness.
+// - Intensity (E.intensity): how loud the music sounds against its own loud moments,
+//   over all frequencies. Techno and Schranz often take the low end out while claps and
+//   hi-hats go on at the same loudness; bass alone must not decide how much energy
+//   there is.
+// - Percussion (E.perc): how clearly claps, hi-hats and other percussion carry the beat
+//   on their own while the bass is out. 0 whenever bass or kick play.
+// - Body (E.body): what the size of the picture follows: the bass meter, and where the
+//   bass is missing but the beat goes on, the beat at the music's intensity.
 // - Drops: bass and kick slamming back in after a breakdown of a few seconds, with
 //   hold and cooldown. A loud bar in the middle of a song never counts as a drop.
 //
@@ -84,6 +92,7 @@ export function createEngine() {
     eFast: 0, eMed: 0, eLong: 0, warm: 0, bassSlow: 0, thinFor: 0, lastThin: 0, sinceThin: 10,
     armed: true, cooldown: 0, dropHold: 0, dropStart: -10, dropEvent: false, drops: 0,
     drive: 0.3,
+    lCeil: null, intensity: 0, perc: 0, body: 0, hitRate: 0,
     silentFor: 0, silent: true,
   };
 }
@@ -92,6 +101,7 @@ export function createEngine() {
 export function resetEngine(E) {
   E.ceil = [null, null, null];
   E.gCeil = null;
+  E.lCeil = null;
   E.mCeil = [null, null, null];
   E.mFloor = [null, null, null];
   E.warm = 0;
@@ -149,6 +159,10 @@ export function updateEngine(E, raw, dt, options = DEFAULT_ENGINE_OPTIONS) {
     const top = Math.max(E.ceil[i], E.gCeil + TYPICAL_SHARE[i]) - gainDb;
     E.level[i] = clamp(1 - (top - vals[i]) / o.range) * fade;
   }
+  // Intensity: loudness as heard, against its own ceiling.
+  const loud = raw.loud ?? raw.total;
+  if (!quiet) E.lCeil = ceiling(E.lCeil, loud, dt, fall);
+  E.intensity = follow(E.intensity, quiet ? 0 : clamp(1 - (E.lCeil - loud) / o.range) * fade, dt, 0.1, 0.5);
   const sm = o.smoothing;
   // Held level: the hit gate below and the meters' presence check use it.
   for (let i = 0; i < 3; i++) E.held[i] = quiet ? 0 : Math.max(E.level[i], E.held[i] - dt / 0.5);
@@ -210,13 +224,16 @@ export function updateEngine(E, raw, dt, options = DEFAULT_ENGINE_OPTIONS) {
   E.snap *= Math.exp(-dt * 8);
   E.sparkle *= Math.exp(-dt * 12);
   // Beat clock and the picture's pulse.
-  const B = updateBeat(E.beat, { bass: flux.bass * present(0), mid: flux.mid, high: flux.high }, dt, quiet);
+  const B = updateBeat(E.beat, {
+    bass: flux.bass * present(0), mid: flux.mid, high: flux.high,
+    perc: Math.max(flux.mid * present(1), flux.high * present(2)),
+  }, dt, quiet);
   E.locked = B.state !== 'search';
   E.pulseEvent = false;
   if (E.locked) {
     // The picture only pulses as far as there is still a beat to hear: it fades out
-    // with the bass. Held through a breakdown, the clock keeps counting silently.
-    const gain = B.state === 'locked' ? clamp(B.hold / 0.6) : 0;
+    // when neither bass nor percussion carries one. Held through a breakdown, the clock keeps counting silently.
+    const gain = B.state === 'locked' ? Math.max(clamp(B.bassHold / 0.6), clamp(B.percHold / 0.6) * E.intensity) : 0;
     if (B.event && gain > 0.05) {
       E.pulse = Math.max(E.pulse, (B.downbeat ? 1 : 0.85) * Math.max(0.6, E.crest) * gain);
       E.pulseEvent = true;
@@ -239,6 +256,11 @@ export function updateEngine(E, raw, dt, options = DEFAULT_ENGINE_OPTIONS) {
   E.kickRate = E.kick.times.length / 4;
   E.snareRate = E.snare.times.length / 4;
   E.hatRate = E.hat.times.length / 4;
+
+  // While percussion carries the beat, its beats stand in for the missing kicks.
+  E.perc = ema(E.perc, B.state === 'locked' ? clamp(B.percHold / 0.6) * (1 - B.bassHold) : 0, dt, 0.3);
+  E.hitRate = Math.max(E.kickRate, E.perc / B.period);
+  E.body = Math.max(E.meter[0], E.perc * E.intensity * (0.35 + 0.65 * E.pulse));
 
   // Energy on three time scales. Weighted toward bass: a drop is the low end slamming
   // back in, a riser in the highs must not count.
@@ -278,9 +300,9 @@ export function updateEngine(E, raw, dt, options = DEFAULT_ENGINE_OPTIONS) {
   }
 
   // Drive: calm (0) to peak (1).
-  const activity = 0.5 * clamp(E.kickRate / 2.2) + 0.3 * clamp(E.hatRate / 6) + 0.2 * E.crest;
+  const activity = 0.5 * clamp(E.hitRate / 2.2) + 0.3 * clamp(E.hatRate / 6) + 0.2 * E.crest;
   const target = E.silent ? 0.15
-    : clamp((0.08 + 0.92 * activity) * (0.6 + 0.4 * E.eMed) + (E.dropHold > 0 ? 0.25 : 0));
+    : clamp((0.08 + 0.92 * activity) * (0.6 + 0.4 * Math.max(E.eMed, E.perc * E.intensity)) + (E.dropHold > 0 ? 0.25 : 0));
   E.drive = ema(E.drive, target, dt, 2.5);
   return E;
 }

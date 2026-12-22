@@ -106,3 +106,23 @@ export function messyKick(bpm, { jitter = 0.008, fillEvery = 4, ghost = 0.12, ga
     return one(t - hits[k]) * gain;
   };
 }
+
+// Schranz: a clipped kick with a long tail, a rumble as loud as the kicks under it,
+// noisy percussion on every sixteenth, all of it pressed into one wall by a clipper.
+export function schranz(bpm) {
+  const beat = 60 / bpm;
+  let l1 = 0, l2 = 0, band = 0, phase = 0;
+  return (t) => {
+    const k = t % beat, st = t % (beat / 4), six = Math.floor((t % beat) / (beat / 4));
+    const n = rnd() * 2;
+    l1 += (n - l1) * 0.008;
+    l2 += (l1 - l2) * 0.008;
+    band += (n - band) * 0.25;
+    phase += (2 * Math.PI * 48) / SR;
+    const sweep = 2 * Math.PI * (48 * k + 3.5 * (1 - Math.exp(-k / 0.025)));
+    const kicks = 0.8 * Math.tanh(4 * Math.sin(sweep) * Math.exp(-k / 0.16));
+    const rumble = 1.2 * (0.7 * Math.sin(phase) + 14 * l2);
+    const perc = 0.7 * (band - l1) * Math.exp(-st / 0.05) * (six === 0 ? 0.6 : 1);
+    return 0.7 * Math.tanh(6 * (kicks + rumble + perc));
+  };
+}

@@ -55,6 +55,15 @@ Maßgeblich sind `README.md`, der Code und diese Datei.
   Mitten 500–4k (Oktav-gemittelt), Höhen 5–16k, Spectral Flux pro Band;
   Auto-Pegel pro Band an `TYPICAL_SHARE` verankert; Drops erst nach einem
   Bass-Breakdown. Tests mit synthetischen Klängen, nicht mit echten Songs.
+- **Energie hängt nicht am Tiefbass** (2026-12-22): Techno/Schranz nimmt 35–100 Hz
+  oft eine halbe Minute heraus, bei gleicher Lautheit. Deshalb zählt auch
+  Percussion als Beat (`percHold` in `beatTracker.js`, `E.perc`), und
+  `E.intensity` misst die gehörte Lautheit über alle Frequenzen. Drops hängen
+  weiter allein am Bass. Flux in Mitten/Höhen wird in Terzbändern gemessen, nicht
+  pro FFT-Bin: in verzerrtem, dichtem Klang springt ein einzelner Bin um mehrere
+  dB und verdeckt jeden Schlag. Prüfen mit `scripts/test-energy.mjs`; wer hier
+  etwas ändert, sollte zusätzlich echte Schranz-Tracks durchrechnen, synthetische
+  Klänge allein haben den Fehler nicht gezeigt.
 - **Stile**: Minimal (Standard, weiche Farbwolken), Flächen, Glas (3D-Glas mit
   Feedback-Schlieren).
 - **Blitz-Sicherheit**: keine feste 3-Hz-Grenze, stattdessen Startwarnung
@@ -65,7 +74,7 @@ Maßgeblich sind `README.md`, der Code und diese Datei.
 - **Linux**: Ton über `parec`/`pw-record` statt Chromium-Loopback (Wayland).
   `pw-record` und echte Electron-Läufe unter Linux sind ungetestet.
 - **Govee-Lichter**: LAN-UDP, Segmentzahl des H619E (Standard 20) ungeprüft.
-  Die Lichter nutzen noch die erkannten Kicks, nicht den Takt. Protokoll- und
+  Die Lichter reagieren auf Kicks und auf die Schläge der Takt-Uhr. Protokoll- und
   OpenAPI-Referenz liegt im Skill `.agent/skills/govee-lights/SKILL.md`.
 
 ## Latenz (Ton → Bild)

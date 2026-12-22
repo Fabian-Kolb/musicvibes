@@ -26,7 +26,7 @@ const WHITE = [1, 1, 1];
 
 export function createLightState() {
   return {
-    level: 0.4, pulse: 0, lastPulse: -10, snap: 0, burst: 0, kicks: 0,
+    level: 0.4, pulse: 0, lastPulse: -10, lastHit: -10, snap: 0, burst: 0, kicks: 0,
     effect: 'flow', prev: null, blend: 1, sinceSwitch: 0, kicksAtSwitch: 0,
     waves: [], waveColor: 0, chase: 0, chaseTarget: 0, chaseDir: 1, peak: 0,
     sparks: new Map(), hits: new Map(),
@@ -146,9 +146,12 @@ export function computeLights(L, E, V, P, S, dt, devices, rnd = Math.random) {
   const amp = S.lightPulse;
 
   // Hits from the music.
-  if (E.kickEvent && (!limit || E.now - L.lastPulse >= 1 / LIMIT_RATE)) {
-    L.pulse = Math.max(L.pulse, 0.5 + 0.5 * clamp(E.punch));
+  // Kicks, and the beats of the clock: with the low end filtered out, or a kick buried in
+  // the mix, the beat goes on without them. A beat and its kick are one hit.
+  if ((E.kickEvent || E.pulseEvent) && E.now - L.lastHit > 0.09 && (!limit || E.now - L.lastPulse >= 1 / LIMIT_RATE)) {
+    L.pulse = Math.max(L.pulse, 0.5 + 0.5 * clamp(Math.max(E.punch, E.pulse)));
     L.lastPulse = E.now;
+    L.lastHit = E.now;
     L.kicks += 1;
     L.waves.push({ r: 0, a: 1, c: L.waveColor });
     L.waveColor = (L.waveColor + 1) % 5;
@@ -166,8 +169,8 @@ export function computeLights(L, E, V, P, S, dt, devices, rnd = Math.random) {
   // Music envelope. Bass, voice and drive set how bright the lights glow; with a
   // steady beat they dip between the kicks and flash up on each one, the deeper the
   // higher "Reaktion" is. Calm music without kicks just glows.
-  const base = clamp(0.55 + 0.25 * E.bass + 0.15 * E.mid + 0.1 * E.drive + (dropping ? 0.1 : 0));
-  const depth = clamp(0.65 * amp * clamp(E.kickRate / 1.5), 0, 0.9);
+  const base = clamp(0.55 + 0.25 * Math.max(E.bass, E.perc * E.intensity) + 0.15 * E.mid + 0.1 * E.drive + (dropping ? 0.1 : 0));
+  const depth = clamp(0.65 * amp * clamp(Math.max(E.kickRate, E.hitRate) / 1.5), 0, 0.9);
   const target = E.silent ? 0.25 : base * (1 - depth + depth * L.pulse);
   L.level = ema(L.level, target, dt, target > L.level ? 0.015 : 0.06);
   const lvl = L.level;
