@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { glassShape, registerGlass } from '../render/glassSurfaces';
 
 // Module-private LRU cache for optical displacement maps & 2x Hi-DPI specular rims.
 const MAX_CACHE = 64;
@@ -149,16 +150,7 @@ function buildGlassAssets(w, h, r, effBezel, effStrength, surface, doRefract) {
 }
 
 function getGlassAssets(w, h, radius, bezel, strength, surface, doRefract) {
-  const r =
-    radius === 'pill'
-      ? Math.min(w, h) / 2
-      : Math.max(0, Math.min(Number(radius) || 0, w / 2, h / 2));
-  const effBezel =
-    bezel ??
-    (surface === 'dense' ? 24 : Math.min(22, Math.max(9, Math.round(Math.min(w, h) * 0.28))));
-  const effStrength =
-    strength ??
-    (surface === 'dense' ? 36 : Math.min(48, Math.max(18, Math.round(effBezel * 2.15))));
+  const { r, bezel: effBezel, strength: effStrength } = glassShape(w, h, { radius, bezel, strength, dense: surface === 'dense' });
   const key = `${w}x${h}x${Math.round(r)}x${effBezel}x${effStrength}x${surface}x${doRefract ? 1 : 0}`;
 
   const hit = ASSET_CACHE.get(key);
@@ -192,6 +184,10 @@ export default function LiquidGlass({
   bezel,
   strength,
   refract = true,
+  // 'canvas': the visualizer bends its own picture behind this surface (cheap).
+  // 'css': the browser does it with backdrop-filter. Only for surfaces that can lie over
+  // other parts of the page, since the visualizer knows nothing about those.
+  backdrop = 'canvas',
   interactive = false,
   pressed = false,
   style,
@@ -204,11 +200,14 @@ export default function LiquidGlass({
   const filterId = 'lg-' + rawId.replace(/[^a-zA-Z0-9_-]/g, '');
 
   const elRef = useRef(null);
+  const lensRef = useRef(null);
   const specRef = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
 
   const needsMeasure = surface !== 'subtle';
-  const doRefract = Boolean(refract && surface !== 'subtle');
+  const refracts = Boolean(refract && surface !== 'subtle');
+  const inCanvas = refracts && backdrop === 'canvas';
+  const doRefract = refracts && !inCanvas;
 
   const mergedRef = useCallback(
     (node) => {
@@ -250,6 +249,11 @@ export default function LiquidGlass({
     return () => ro.disconnect();
   }, [as, needsMeasure]);
 
+  useEffect(() => {
+    if (!inCanvas || !elRef.current || !lensRef.current) return undefined;
+    return registerGlass(elRef.current, lensRef.current, { radius, bezel, strength, dense: surface === 'dense' });
+  }, [as, inCanvas, radius, bezel, strength, surface]);
+
   const assets = useMemo(() => {
     if (!needsMeasure || size.w < 8 || size.h < 8) return null;
     return getGlassAssets(size.w, size.h, radius, bezel, strength, surface, doRefract);
@@ -270,7 +274,7 @@ export default function LiquidGlass({
   }, [assets, needsMeasure]);
 
   const rootProps = as === 'button' && !rest.type ? { type: 'button', ...rest } : rest;
-  const classes = `lg lg-${surface}${doRefract ? ' lg-refract' : ' lg-flat'}${interactive ? ' lg-interactive' : ''}${pressed ? ' lg-pressed' : ''}${className ? ' ' + className : ''}`;
+  const classes = `lg lg-${surface}${refracts ? ' lg-refract' : ' lg-flat'}${inCanvas ? ' lg-canvas' : ''}${interactive ? ' lg-interactive' : ''}${pressed ? ' lg-pressed' : ''}${className ? ' ' + className : ''}`;
   const radiusVal = radius === 'pill' ? '999px' : `${radius}px`;
   const hasFilter = Boolean(doRefract && assets?.dispUrl);
 
@@ -351,6 +355,7 @@ export default function LiquidGlass({
         </svg>
       )}
       <span
+        ref={lensRef}
         className="lg-lens"
         aria-hidden="true"
         style={hasFilter ? { '--lg-filter': `url(#${filterId})` } : undefined}

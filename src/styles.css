@@ -215,6 +215,13 @@ button {
   backdrop-filter: blur(10px) saturate(145%) brightness(1.04);
 }
 
+/* The visualizer draws the bent picture behind these itself (src/render/glassSurfaces.js).
+   The lens layer stays as the handle for fading (peek mode). */
+.lg-canvas > .lg-lens {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 .lg-tint {
   z-index: -1;
   transition:

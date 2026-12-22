@@ -15,6 +15,16 @@ Format:
 
 ---
 
+## 2026-12-22 (3) · Claude · `main`
+
+**Geändert:** Techno-Energie (`claude/project-thread-ejh14r`) und schnelleres Glas
+(`claude/project-thread-0jj5m0`) zusammengeführt, samt `feat/liquid-glass-ui`.
+Konflikte nur in `package.json` (alle neuen Tests laufen jetzt in `npm test`) und hier.
+
+Auf Fabians Wunsch („alles auf main“) direkt nach `main` gebracht, ohne PR.
+
+**Offen:** Fabian testet Techno, Hip-Hop, LEDs und Glas auf seinem PC. Die offenen Punkte der beiden Einträge darunter gelten weiter.
+
 ## 2026-12-22 (2) · Claude · `claude/project-thread-ejh14r`
 
 **Geändert:** Nach Fabians Hinweis: bei einem Aussetzer pulsierten Bild und LEDs weiter. Der erste Stand dieses Branches (`32dec32`) hatte das verschlimmert.
@@ -40,6 +50,34 @@ Format:
 **Offen:**
 - Fabians Test mit seinen Songs und der echten LED-Kette.
 - Bei extrem plattgepresstem Schranz kann das Tempo als 2/3 (z. B. 109 statt 164 BPM) oder halb erkannt werden; das Bild bleibt trotzdem in Bewegung.
+
+## 2026-12-22 · Claude · `claude/project-thread-0jj5m0` (von `feat/liquid-glass-ui`)
+
+**Anlass:** Fabian: „Liquid Glass Performance nicht gut“. Er hat „gleicher Look,
+neue Technik“ gewählt.
+
+**Geändert:**
+- Lichtbrechung der Oberfläche im Visualizer statt per `backdrop-filter`
+  (Details in `AGENTS.md` → UI-Redesign). Look im Bildvergleich praktisch gleich.
+- Vorschaubilder: außerhalb des sichtbaren Bereichs pausiert, Thumbnails mit 15
+  statt 30 Bildern pro Sekunde. `App` rendert nicht mehr 10× pro Sekunde neu.
+- Qualität „Auto“ macht das Bild nicht mehr unscharf, wenn nur die Oberfläche
+  bremst; Schlieren bleiben beim Wechsel der Auflösung erhalten.
+- Neu: `scripts/test-quality.mjs` (in `npm test`), `scripts/measure-ui.cjs`.
+
+**Gemessen** (Cloud ohne Grafikkarte, 1080p, Zeit pro Bild): Zusammensetzen mit
+Leiste 4,2 → 2,9 ms, mit offenem Panel 11,2 → 5,3 ms; samt Visualizer (40 %
+Auflösung) mit Panel 86 → 77 ms.
+
+**Gemessen auf Fabians Laptop** (RTX 3060 Laptop + Intel UHD, 1080p, 144 Hz,
+Fenster, Qualität „medium“, nvidia-smi Last × Takt): mit sichtbarer Oberfläche
+Minimal 24–34 % und Glas 14–22 % weniger Grafiklast. FPS alt 137–144, neu
+143–144. Starkes Ruckeln war auch mit der alten Version nicht nachstellbar.
+Die Prozentangabe von `measure-ui.cjs` allein reicht nicht, weil die Karte ihren
+Takt anpasst; das Messfenster darf nicht minimiert werden (Skript wartet sonst).
+
+**Offen:** Sichtprüfung durch Fabian. In welcher Lage ruckelt es bei ihm
+(Vollbild, Akku, zweiter Bildschirm, Intel-Grafik statt RTX)?
 
 ## 2026-11-23 · Gemini (Antigravity Swarm) · main + feat/liquid-glass-ui
 

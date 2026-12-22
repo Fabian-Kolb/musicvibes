@@ -116,7 +116,23 @@ function roundedRectPath(ctx, x, y, w, h, r) {
 
 // ---------- Shared 30 fps RAF scheduler + audio sampler ----------
 
-const subscribers = new Set();
+// fn -> { el, every, turn, visible }: previews scrolled out of view are skipped, and the
+// thumbnails (every = 2) draw on alternate ticks, half of them each time.
+const subscribers = new Map();
+let tickNo = 0;
+let nextTurn = 0;
+let viewObserver = null;
+
+function observeView(el) {
+  if (!viewObserver) {
+    viewObserver = new IntersectionObserver((entries) => {
+      entries.forEach((e) => {
+        subscribers.forEach((sub) => { if (sub.el === e.target) sub.visible = e.isIntersecting; });
+      });
+    });
+  }
+  viewObserver.observe(el);
+}
 let rafId = 0;
 let lastTick = 0;
 let simTime = 2.4;
@@ -273,7 +289,10 @@ function tick(now) {
   lastTick = now;
   simTime += dt;
   lastAudio = sampleAudio(dt, simTime);
-  subscribers.forEach((fn) => fn(lastAudio, dt));
+  tickNo += 1;
+  subscribers.forEach((sub, fn) => {
+    if (sub.visible && (tickNo + sub.turn) % sub.every === 0) fn(lastAudio, dt);
+  });
 }
 
 function startLoopIfNeeded() {
@@ -286,14 +305,15 @@ function startLoopIfNeeded() {
 function onMotionChange() {
   if (isReducedMotion()) {
     stopLoop();
-    subscribers.forEach((fn) => fn(STATIC_AUDIO, 0));
+    subscribers.forEach((_sub, fn) => fn(STATIC_AUDIO, 0));
   } else {
     startLoopIfNeeded();
   }
 }
 
-function subscribePreview(fn) {
-  subscribers.add(fn);
+function subscribePreview(fn, el, every = 1) {
+  subscribers.set(fn, { el, every, turn: nextTurn++, visible: true });
+  if (el) observeView(el);
   const mq = getMotionQuery();
   if (mq && !motionListenerAttached) {
     mq.addEventListener('change', onMotionChange);
@@ -302,6 +322,7 @@ function subscribePreview(fn) {
   startLoopIfNeeded();
   return () => {
     subscribers.delete(fn);
+    if (el) viewObserver.unobserve(el);
     if (subscribers.size === 0) {
       stopLoop();
       if (mq && motionListenerAttached) {
@@ -1335,7 +1356,7 @@ export function SceneThumb({ scene, active = true }) {
       const cfg = resolveThumbCfg(raw);
       const speed = clamp(cfg.speed || 1, 0.35, 2.2);
       drawFluidThumb(ctx, 120, 90, audio.t * speed + cfg.phase, audio, cfg, false);
-    });
+    }, canvasRef.current, 2);
   }, [active]);
 
   return <canvas ref={canvasRef} width={120} height={90} className="pv-canvas" aria-hidden="true" />;
@@ -1384,7 +1405,7 @@ export function StyleThumb({ styleId, settings, active = true }) {
       if (!ctx) return;
       const cfg = resolveThumbCfg(raw);
       drawFluidThumb(ctx, 120, 90, audio.t * cfg.speed + cfg.phase, audio, cfg, false);
-    });
+    }, canvasRef.current, 2);
   }, [active]);
 
   return <canvas ref={canvasRef} width={120} height={90} className="pv-canvas" aria-hidden="true" />;
@@ -1433,7 +1454,7 @@ export function SymmetryThumb({ mode, settings, active = true }) {
       if (!ctx) return;
       const cfg = resolveThumbCfg(raw);
       drawFluidThumb(ctx, 120, 90, audio.t * cfg.speed + cfg.phase, audio, cfg, true);
-    });
+    }, canvasRef.current, 2);
   }, [active]);
 
   return <canvas ref={canvasRef} width={120} height={90} className="pv-canvas" aria-hidden="true" />;
@@ -1472,7 +1493,7 @@ export function SettingPreview({ kind, settings, active = true }) {
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       drawSettingFrame(ctx, cur.kind, cur.settings, audio, dt, stateRef.current);
-    });
+    }, canvasRef.current);
   }, [active]);
 
   return <canvas ref={canvasRef} width={88} height={88} className="pv-canvas" aria-hidden="true" />;
@@ -1496,7 +1517,7 @@ export function LedStripPreview({ settings, active = true }) {
     return subscribePreview((audio, dt) => {
       if (!containerRef.current || !stateRef.current) return;
       updateLedNodes(containerRef.current.children, settingsRef.current, audio, dt, stateRef.current);
-    });
+    }, containerRef.current);
   }, [active]);
 
   return (

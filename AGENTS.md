@@ -115,7 +115,7 @@ Stand 2026-12-22, Branch `claude/project-thread-ejh14r`.
 
 ## UI-Redesign (Liquid Glass)
 
-Stand 2026-11-23, **auf Branch `feat/liquid-glass-ui` umgesetzt** (wartet auf Fabians Test).
+Stand 2026-11-23, **umgesetzt, seit 2026-12-22 in `main`** (wartet auf Fabians Test).
 
 - Ziel: Apple Liquid Glass überall (Vorbild Kontrollzentrum: klares Glas,
   Hintergrund am Rand gebrochen, heller Rand), Auswahlzustände als Glastropfen
@@ -128,6 +128,15 @@ Stand 2026-11-23, **auf Branch `feat/liquid-glass-ui` umgesetzt** (wartet auf Fa
     `backdrop-filter: url()` (nur auf Top-Level-Flächen über dem Canvas) plus
     2×-Spekularrand (oben links stark, unten rechts weicher, keine 1-px-Linie)
     und LRU-Cache.
+  - **Seit 2026-12-22 zeichnet der Visualizer die Brechung selbst**
+    (`src/render/glassSurfaces.js` meldet die Flächen, `GLASS_FS` in
+    `shaders.js`, `drawGlass` im Renderer). `backdrop-filter: url()` musste der
+    Browser je Fläche und Bild neu rechnen. Der CSS-Weg bleibt über
+    `backdrop="css"` für Flächen, die über anderen Teilen der Seite liegen
+    (Meldungen, Dialog, Panel bis 900 px Breite): das Canvas kennt nur sein Bild.
+  - Kosten messen: `npx electron scripts/measure-ui.cjs [dist-Ordner …]`.
+  - Qualität „Auto“ (`src/render/quality.js`) senkt die Auflösung nur, wenn die
+    Grafikkarte laut Zeitmessung wirklich am Bild hängt.
   - 5-Tab-Einstellungs-Panel (Bild, Reaktion, Effekte, Licht, System) mit
     persistenter Szenenleiste, Live-Canvas-Thumbnails & Regler-Vorschauen,
     24-LED-Vorschau, inline Bandmetern, Fachreglern unter „Mehr“, Peek-Modus
@@ -135,7 +144,7 @@ Stand 2026-11-23, **auf Branch `feat/liquid-glass-ui` umgesetzt** (wartet auf Fa
 - Stolperfallen: kein `mix-blend-mode` an irgendeinem Element (schaltet den
   `url()`-Backdrop-Filter in Chromium ab); auf weichen Farbwolken wirkt die
   Brechung dezenter als über Kanten/Details.
-- **Offen**: Fabians Feedback auf `feat/liquid-glass-ui` in Electron
+- **Offen**: Fabians Feedback in Electron
   (`Start.bat`); das Szenen-System (anlegen, speichern, bearbeiten) soll später
   noch weiter ausgebaut werden.
 - Referenz-Mockups: `design/liquid-glass/glass-button.html` (abgenommene
@@ -146,9 +155,8 @@ Stand 2026-11-23, **auf Branch `feat/liquid-glass-ui` umgesetzt** (wartet auf Fa
 
 - Repo: `github.com/Fabian-Kolb/musicvibes`, Standard-Branch `main`.
   Lokal: `C:\Users\Fabia\Desktop\Eigene_Projekte\vibe_codeing\musicvibes`.
-- `claude/project-thread-y9iola` (`82defae`) ist in `main` (`7bef3e5`) gemergt.
-  Neueste UI-Arbeit liegt auf `feat/liquid-glass-ui`. Vor neuer Arbeit
-  `git fetch` und den passenden Branch prüfen.
+- Stand 2026-12-22 liegt alles in `main`: Liquid-Glass-Oberfläche, Techno-Energie
+  und schnelleres Glas. Vor neuer Arbeit `git fetch` und von `main` abzweigen.
 - Fabian testet einen Branch so: `git checkout <branch>`, `git pull`, dann
   `Start.bat`. Die Desktop-Verknüpfung startet eine alte installierte Version.
 - Updates kommen nur noch per `git pull` auf seinen PC, keine tar-Pakete mehr.

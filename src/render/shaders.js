@@ -260,27 +260,111 @@ void main() {
   o = vec4(col, 1.0);
 }`;
 
-// Present pass: brightness, vignette, strobe flash, tone mapping, dithering.
-export const PS = `#version 300 es
-precision highp float;
-out vec4 o;
+// Final colours: brightness, vignette, tone mapping, strobe flash. Shared by every pass
+// that shows the picture, so the glass always matches what is next to it.
+const TONE = `
 uniform sampler2D uImg;
 uniform vec2 uRes;
 uniform float uBright, uFlash, uVignette;
 uniform vec3 uFlashCol;
-void main() {
-  vec2 suv = gl_FragCoord.xy / uRes;
-  vec3 col = texture(uImg, suv).rgb * uBright;
+vec3 tone(vec3 col, vec2 suv) {
+  col *= uBright;
   vec2 c = suv - 0.5;
   c.x *= uRes.x / uRes.y;
   col *= 1.0 - uVignette * smoothstep(0.55, 1.3, length(c));
   col = 1.0 - exp(-col * 1.6);
-  col = mix(col, uFlashCol, uFlash);
-  col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
-  o = vec4(col, 1.0);
+  return mix(col, uFlashCol, uFlash);
+}
+float dither() { return (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0; }`;
+
+// Present pass: final colours plus dithering.
+export const PS = `#version 300 es
+precision highp float;
+out vec4 o;
+${TONE}
+void main() {
+  vec2 suv = gl_FragCoord.xy / uRes;
+  o = vec4(tone(texture(uImg, suv).rgb, suv) + dither(), 1.0);
+}`;
+
+// Small copy of the picture for the frosted settings panel (16 samples per pixel, then
+// blurred with BLUR_FS).
+export const SMALL_FS = `#version 300 es
+precision highp float;
+out vec4 o;
+${TONE}
+uniform vec2 uSmall;
+void main() {
+  vec3 c = vec3(0.0);
+  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+    c += texture(uImg, (gl_FragCoord.xy + (vec2(float(x), float(y)) - 1.5) * 0.25) / uSmall).rgb;
+  }
+  o = vec4(tone(c / 16.0, gl_FragCoord.xy / uSmall), 1.0);
+}`;
+
+export const BLUR_FS = `#version 300 es
+precision highp float;
+out vec4 o;
+uniform sampler2D uImg;
+uniform vec2 uSmall, uDir;
+uniform float uSigma;
+void main() {
+  vec3 c = vec3(0.0);
+  float ws = 0.0;
+  for (int i = -6; i <= 6; i++) {
+    float f = float(i), w = exp(-0.5 * f * f / (uSigma * uSigma));
+    c += texture(uImg, (gl_FragCoord.xy + uDir * f) / uSmall).rgb * w;
+    ws += w;
+  }
+  o = vec4(c / ws, 1.0);
+}`;
+
+// One glass surface of the interface, drawn over the finished picture: rounded box, bend
+// at the rim, slight magnification, red/green/blue bent by different amounts. Lengths are
+// CSS pixels, y points up. The soft light on the rim is a layer of the page.
+export const GLASS_FS = `#version 300 es
+precision highp float;
+out vec4 o;
+${TONE}
+uniform sampler2D uBlur;
+uniform vec2 uCss;
+uniform vec4 uRect; // centre, half size
+uniform vec4 uShape; // radius, rim width, bend, magnification
+uniform float uAlpha, uDense;
+float box(vec2 p) {
+  vec2 q = abs(p) - uRect.zw + uShape.x;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uShape.x;
+}
+vec3 sharp(vec2 suv) { return texture(uImg, suv).rgb; }
+void main() {
+  vec2 suv = gl_FragCoord.xy / uRes;
+  vec2 p = suv * uCss - uRect.xy;
+  float d = -box(p);
+  float px = uCss.x / uRes.x;
+  float cover = clamp(d / px + 0.5, 0.0, 1.0);
+  if (cover <= 0.0) discard;
+  float rim = pow(1.0 - clamp(d / uShape.y, 0.0, 1.0), 2.2);
+  vec2 g = vec2(0.0);
+  if (rim > 0.0) {
+    g = vec2(box(p + vec2(0.5, 0.0)) - box(p - vec2(0.5, 0.0)), box(p + vec2(0.0, 0.5)) - box(p - vec2(0.0, 0.5)));
+    g /= max(length(g), 1e-4);
+  }
+  vec2 v = -(g * rim + p / uRect.zw * uShape.w) / (1.0 + uShape.w) * uShape.z * 0.5 / uCss;
+  vec3 col;
+  if (uDense > 0.5) {
+    col = texture(uBlur, suv + v).rgb;
+  } else {
+    col = tone(vec3(sharp(suv + v).r, sharp(suv + v * 0.965).g, sharp(suv + v * 0.93).b), suv + v);
+  }
+  // Same as saturate(165%) brightness(...) in CSS.
+  col = clamp(mix(vec3(dot(col, vec3(0.213, 0.715, 0.072))), col, 1.65), 0.0, 1.0) * (uDense > 0.5 ? 0.92 : 1.07);
+  o = vec4(col + dither(), cover * uAlpha);
 }`;
 
 export const UNIFORMS = ['uRes', 'uT', 'uZoom', 'uWarp', 'uSharp', 'uGlass', 'uShimmer', 'uDepth', 'uHue',
   'uRipAge', 'uRipAmp', 'uSat', 'uCol', 'uStyle', 'uSize', 'uCount', 'uBg', 'uSym', 'uSymN', 'uSymRot',
   'uPrev', 'uTrail', 'uTrailUp', 'uFbZoom', 'uFbRot', 'uGlint', 'uGlintAmt', 'uTwinkle'];
 export const PRESENT_UNIFORMS = ['uImg', 'uRes', 'uBright', 'uFlash', 'uVignette', 'uFlashCol'];
+export const SMALL_UNIFORMS = [...PRESENT_UNIFORMS, 'uSmall'];
+export const BLUR_UNIFORMS = ['uImg', 'uSmall', 'uDir', 'uSigma'];
+export const GLASS_UNIFORMS = [...PRESENT_UNIFORMS, 'uBlur', 'uCss', 'uRect', 'uShape', 'uAlpha', 'uDense'];
