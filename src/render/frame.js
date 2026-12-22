@@ -152,7 +152,7 @@ export function computeFrame(E, V, S, dt, env = {}) {
   P.trailUp = trailUp;
   P.fbZoom = glassy ? Math.pow(1.003 + 0.035 * E.pulse * r * bp + (dropping ? 0.01 : 0), per60) : 1;
   P.fbRot = glassy ? (0.004 * Math.sin(V.flow * 0.35) + (dropping ? 0.012 : 0)) * per60 : 0;
-  P.bright = (0.88 + 0.3 * E.pulse * r * bp + (dropping ? 0.08 : 0)) * S.brightness;
+  P.bright = (0.7 + 0.18 * clamp(E.presence / 0.6) + 0.3 * E.pulse * r * bp + (dropping ? 0.08 : 0)) * S.brightness;
   P.flash = V.flash * S.strobeIntensity;
   P.vignette = S.vignette;
   P.flashCol = S.strobeColor === 'palette' ? V.colors.subarray(V.flashIdx * 3, V.flashIdx * 3 + 3) : WHITE;

@@ -64,6 +64,17 @@ Maßgeblich sind `README.md`, der Code und diese Datei.
   dB und verdeckt jeden Schlag. Prüfen mit `scripts/test-energy.mjs`; wer hier
   etwas ändert, sollte zusätzlich echte Schranz-Tracks durchrechnen, synthetische
   Klänge allein haben den Fehler nicht gezeigt.
+- **Der Takt erzeugt nie einen Schlag** (Fabian, 2026-12-22): Bei einem Aussetzer
+  darf nichts pulsieren. Jeder `E.pulseEvent` ist ein gehörter Schlag; die Uhr
+  senkt nur die Schwelle dort, wo ein Schlag fällig ist, und dämpft Offbeats. Wer
+  hier etwas ändert: Aussetzer in echte Tracks schneiden und Pulse darin zählen,
+  Ziel 0 („Dropouts“ in `scripts/test-beat.mjs`).
+- **Wo Energie ist**: `E.intensity` misst die Lautheit an den lauten Stellen des
+  Songs (`E.lCeil`, sinkt nur 0,08 dB/s), `E.presence` dasselbe ohne Gedächtnis.
+  Beide steuern Helligkeit der LEDs und Drive. Gütemaß: Korrelation von
+  LED-Helligkeit und Lautheit pro Sekunde. `src/state/songProfile.js` merkt sich den
+  Verlauf pro Song (localStorage, 1 Wert/s) und hebt `E.lCeil` beim Wiederhören
+  früh an. Eine Abspielposition liefert Windows der App bisher nicht.
 - **Stile**: Minimal (Standard, weiche Farbwolken), Flächen, Glas (3D-Glas mit
   Feedback-Schlieren).
 - **Blitz-Sicherheit**: keine feste 3-Hz-Grenze, stattdessen Startwarnung
@@ -74,28 +85,28 @@ Maßgeblich sind `README.md`, der Code und diese Datei.
 - **Linux**: Ton über `parec`/`pw-record` statt Chromium-Loopback (Wayland).
   `pw-record` und echte Electron-Läufe unter Linux sind ungetestet.
 - **Govee-Lichter**: LAN-UDP, Segmentzahl des H619E (Standard 20) ungeprüft.
-  Die Lichter reagieren auf Kicks und auf die Schläge der Takt-Uhr. Protokoll- und
+  Die Lichter reagieren auf Kicks und auf gehörte Schläge im Takt, nie auf die Uhr allein. Protokoll- und
   OpenAPI-Referenz liegt im Skill `.agent/skills/govee-lights/SKILL.md`.
 
 ## Latenz (Ton → Bild)
 
-Stand 2026-11-07, Branch `claude/project-thread-y9iola`.
+Stand 2026-12-22, Branch `claude/project-thread-ejh14r`.
 
 - **Ursachen, die behoben sind**: HUD lief mit 10 Hz und langen Pegel-Fenstern;
   Schlieren wurden jedes Bild mit dem letzten gemischt und „Glättung“ bremste
   den Anstieg. Jetzt sind Schlieren ein Nachglühen, Glättung bremst nur das
   Abfallen, Zoom/Größe/Meter steigen schneller.
 - **Zahlen** (synthetischer Groove, Kick bis halbe Bewegung auf dem Schirm):
-  Glas ~100 → 62 → **38 ms**; Minimal/Flächen 35 ms; maximale
-  Schlieren + Glättung 42 ms. Kick erkannt nach ~19 ms. Realistisch mit
+  Glas **35 ms**; Minimal/Flächen 24 ms; maximale
+  Schlieren + Glättung 35 ms; Puls im Hintergrund 16 ms. Kick erkannt nach ~19 ms. Realistisch mit
   Windows-Aufnahme und Bildschirm: 40–80 ms.
 - **Messen**: `node scripts/measure-latency.mjs [fftSize]` gibt Werte je Stil
   und Einstellung aus (nicht Teil von `npm test`). `scripts/test-analysis.mjs`
   hält jeden Stil bei ≤ 45 ms. Wer Bild oder Analyse ändert, misst vorher und
   nachher.
 - **Takt** (`src/engine/beatTracker.js`): BPM 70–180, phasenstarre Uhr,
-  Zustände Suchen/Eingerastet/Gehalten. Bildpuls kommt ~17 ms vor dem Schlag
-  von der Uhr. Tempo pro Song in `localStorage` (`src/state/tempoMemory.js`),
+  Zustände Suchen/Eingerastet/Gehalten. Der Bildpuls kommt vom gehörten Schlag
+  (~16 ms danach), nicht mehr vorab von der Uhr. Tempo pro Song in `localStorage` (`src/state/tempoMemory.js`),
   Takt-Ansicht per Klick aufs BPM-Feld. Fabians Regel: lieber kein Takt als ein
   falscher, kein Pulsieren ohne hörbaren Rhythmus.
 - **Offen**: Feedback von Fabian mit echten Songs steht aus; Schritt 4 (Takte/

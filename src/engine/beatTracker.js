@@ -50,11 +50,14 @@ export function createBeatTracker() {
     bpm: 0, period: 0.5, phase: 0, conf: 0, periodicity: 0, strength: 0,
     event: false, downbeat: false, index: 0, barBeat: 0, lastEvent: -10, now: 0,
     slots: [0, 0, 0, 0], one: 0, oneFixed: false, pending: [], quietFor: 0,
-    hold: 0, bassHold: 0, percHold: 0, bassEvidence: 0, percEvidence: 0, lastBeatNo: null,
+    hold: 0, bassHold: 0, percHold: 0, bassEvidence: 0, percEvidence: 0, percPhase: 0, lastBeatNo: null,
   };
 }
 
 const wrap = (x) => x - Math.round(x); // into [-0.5, 0.5)
+
+// How far the sound heard right now is from `at` (0: on the beat, 0.5: the offbeat), in beats.
+export const phaseFrom = (T, at) => wrap(T.phase - at);
 
 // Value of a history buffer `back` samples before the newest one, interpolated.
 function past(T, buf, back) {
@@ -370,8 +373,15 @@ export function updateBeat(T, flux, dt, quiet) {
     }));
     if (T.percHits.length > 4) T.percHits.shift();
     // Per place the third strongest of the four beats, then the clearest place.
-    T.percEvidence = T.percHits.length < 4 ? 0
-      : Math.max(...T.percHits[0].map((_, k) => T.percHits.map((h) => h[k]).sort((x, y) => y - x)[2]));
+    if (T.percHits.length === 4) {
+      const places = T.percHits[0].map((_, k) => T.percHits.map((h) => h[k]).sort((x, y) => y - x)[2]);
+      T.percEvidence = Math.max(...places);
+      // Where in the beat that place is, seen from this beat (its onsets came in
+      // 0.08 s after the clock's early event). It only moves for a clearly better one.
+      const phaseOf = (k) => (0.08 - BEAT_LEAD) / T.period - (k + 0.5) / PERC_SLOTS;
+      const now = places.findIndex((_, k) => Math.abs(wrap(phaseOf(k) - T.percPhase)) <= 0.5 / PERC_SLOTS);
+      if (now < 0 || places[now] < 0.75 * T.percEvidence) T.percPhase = wrap(phaseOf(places.indexOf(T.percEvidence)));
+    } else T.percEvidence = 0;
     T.bassHits.push(bassHit);
     if (T.bassHits.length > 4) T.bassHits.shift();
     for (let s = 0; s < 4; s++) T.slots[s] *= s === slot ? 0.8 : 1;

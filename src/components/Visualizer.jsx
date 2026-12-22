@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { createEngine, resetEngine, updateEngine, moodOf, beatControl } from '../engine/audioEngine';
+import { createEngine, resetEngine, updateEngine, moodOf, beatControl, loudnessOf, expectLoudness } from '../engine/audioEngine';
 import { createRenderer } from '../render/renderer';
 import { computeFrame, createVisualState } from '../render/frame';
 import { read, sourceVersion } from '../audio/controller';
@@ -7,6 +7,7 @@ import { SILENT_FRAME } from '../audio/analysis';
 import { settingsStore, liveStore, lightStore, mediaStore } from '../state/store';
 import { pushMeters, pushBeat, onBeatCommand } from '../state/meters';
 import { songKey, rememberedTempo, rememberTempo, forgetTempo } from '../state/tempoMemory';
+import { createSongProfile, startSong, saveSong, followSong } from '../state/songProfile';
 import { createLightState, computeLights } from '../lights/lightSync';
 import { desktopBridge } from '../audio/capture';
 import { PALETTES } from '../state/palettes';
@@ -69,12 +70,16 @@ export default function Visualizer() {
     // new search, with the tempo it had last time if it played before. Once the beat
     // has held for 20 seconds, it is remembered for next time.
     let song = songKey(mediaStore.get()), stored = false;
+    // How loud the song is over its course (see songProfile.js). If the app starts in the
+    // middle of a song, that course does not match next time and is replaced then.
+    const profile = createSongProfile();
     const stopSongWatch = mediaStore.subscribe(() => {
       const key = songKey(mediaStore.get());
       if (!key || key === song) return;
       song = key;
       stored = false;
       beatControl(E, 'reset', rememberedTempo(key));
+      startSong(profile, key);
     });
     const stopBeatCommands = onBeatCommand((action) => {
       beatControl(E, action);
@@ -139,6 +144,8 @@ export default function Visualizer() {
       opts.dropSensitivity = S.dropSensitivity;
       opts.dropDetection = S.dropDetection;
       updateEngine(E, raw, dt, opts);
+      const songLoudness = followSong(profile, loudnessOf(E), dt);
+      if (songLoudness !== null) expectLoudness(E, songLoudness);
 
       if (S.autoSwitch !== 'off') {
         const t = now / 1000;
@@ -196,6 +203,7 @@ export default function Visualizer() {
     return () => {
       cancelAnimationFrame(raf);
       stopSongWatch();
+      saveSong(profile);
       stopBeatCommands();
       renderer.destroy();
       if (lightKey) lightBridge.end().catch(() => {});

@@ -146,10 +146,9 @@ export function computeLights(L, E, V, P, S, dt, devices, rnd = Math.random) {
   const amp = S.lightPulse;
 
   // Hits from the music.
-  // Kicks, and the beats of the clock: with the low end filtered out, or a kick buried in
-  // the mix, the beat goes on without them. A beat and its kick are one hit.
-  if ((E.kickEvent || E.pulseEvent) && E.now - L.lastHit > 0.09 && (!limit || E.now - L.lastPulse >= 1 / LIMIT_RATE)) {
-    L.pulse = Math.max(L.pulse, 0.5 + 0.5 * clamp(Math.max(E.punch, E.pulse)));
+  // Kicks, and beats that only percussion plays. A beat and its kick are one hit.
+  if ((E.pulseEvent || (E.kickEvent && E.now - E.pulseT > 0.12)) && E.now - L.lastHit > 0.09 && (!limit || E.now - L.lastPulse >= 1 / LIMIT_RATE)) {
+    L.pulse = Math.max(L.pulse, 0.5 + 0.5 * clamp(E.locked ? E.pulse : E.punch));
     L.lastPulse = E.now;
     L.lastHit = E.now;
     L.kicks += 1;
@@ -166,11 +165,17 @@ export function computeLights(L, E, V, P, S, dt, devices, rnd = Math.random) {
   L.waves = L.waves.filter((w) => w.r < 1.3 && w.a > 0.03);
   L.chase = ema(L.chase, L.chaseTarget, dt, 0.06);
 
-  // Music envelope. Bass, voice and drive set how bright the lights glow; with a
-  // steady beat they dip between the kicks and flash up on each one, the deeper the
-  // higher "Reaktion" is. Calm music without kicks just glows.
-  const base = clamp(0.55 + 0.25 * Math.max(E.bass, E.perc * E.intensity) + 0.15 * E.mid + 0.1 * E.drive + (dropping ? 0.1 : 0));
-  const depth = clamp(0.65 * amp * clamp(Math.max(E.kickRate, E.hitRate) / 1.5), 0, 0.9);
+  // Music envelope. How bright the lights glow follows the energy: how loud the song is
+  // right now against its own loud parts, then bass, voice and drive. With a steady beat
+  // they dip between the kicks and flash up on each one, the deeper the higher
+  // "Reaktion" is. Calm music without kicks glows softly; it must not end up brighter
+  // than a loud part, which spends half its time in the dips.
+  const beat = clamp(Math.max(E.kickRate, E.hitRate) / 1.5);
+  // When the music stops for a moment the strip goes dark with it.
+  const there = 0.25 + 0.75 * clamp(E.presence / 0.7);
+  const energy = (0.45 + 0.55 * clamp(E.intensity / 0.85)) * (0.65 + 0.35 * beat);
+  const base = there * energy * clamp(0.55 + 0.25 * Math.max(E.bass, E.perc * E.intensity) + 0.15 * E.mid + 0.1 * E.drive + (dropping ? 0.1 : 0));
+  const depth = clamp(0.65 * amp * beat, 0, 0.9);
   const target = E.silent ? 0.25 : base * (1 - depth + depth * L.pulse);
   L.level = ema(L.level, target, dt, target > L.level ? 0.015 : 0.06);
   const lvl = L.level;

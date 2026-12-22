@@ -56,8 +56,9 @@ const BPM = 145;
 const top = () => [hats({ bpm: BPM }), clapAt(BPM, [1, 3])];
 const low = () => [kickAt(BPM, [0, 1, 2, 3]), bassAt(BPM, [0.25, 0.5, 0.75, 1.25, 1.5, 1.75, 2.25, 2.5, 2.75, 3.25, 3.5, 3.75], 0.2)];
 
+// As in a mastered track: with the low end out, the rest comes up to the same loudness.
 check('Techno: 40 s without low end, percussion goes on: picture and LEDs keep moving, the drive stays', () => {
-  const rows = play([{ name: 'full', secs: 14, parts: [...low(), ...top()] }, { name: 'filtered', secs: 40, parts: top() }]);
+  const rows = play([{ name: 'full', secs: 14, parts: [...low(), ...top()] }, { name: 'filtered', secs: 40, gainDb: 5.5, parts: top() }]);
   const before = motion(rows, 8, 14), m = motion(rows, 16, 54);
   assert.ok(m.size > 0.02 && m.led > 20, show(m));
   assert.ok(m.pulses > (BPM / 60) * 0.9 && m.pulses < (BPM / 60) * 1.1, show(m));
@@ -79,6 +80,17 @@ check('A breakdown without beat (pad, free voice) still comes to rest', () => {
   const m = motion(rows, 19, 30);
   assert.equal(m.pulses, 0, show(m));
   assert.ok(m.drive < 0.5, show(m));
+});
+
+// Steady glow must not beat a loud part: the lights show where the energy is.
+check('LEDs: a quiet part without beat glows clearly darker than the loud part, for minutes', () => {
+  const quiet = (secs) => ({ name: 'quiet', secs, gainDb: -14, parts: [pad(), voice()] });
+  const rows = play([quiet(10), { name: 'full', secs: 14, parts: [...low(), ...top(), pad()] }, quiet(45)]);
+  const mean = (a, b, k) => { const r = rows.filter((x) => x.t >= a && x.t < b); return r.reduce((s, x) => s + x[k], 0) / r.length; };
+  for (const [a, b] of [[30, 40], [58, 68]]) {
+    assert.ok(mean(a, b, 'led') < 0.6 * mean(14, 24, 'led'), `LEDs loud ${mean(14, 24, 'led').toFixed(0)}, quiet from ${a} s ${mean(a, b, 'led').toFixed(0)}`);
+    assert.ok(mean(a, b, 'drive') < 0.6 * mean(14, 24, 'drive'), `drive loud ${mean(14, 24, 'drive').toFixed(2)}, quiet ${mean(a, b, 'drive').toFixed(2)}`);
+  }
 });
 
 finish('energy');

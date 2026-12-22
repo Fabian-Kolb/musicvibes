@@ -12,16 +12,16 @@
 // - Rate (E.kickRate, E.snareRate, E.hatRate): how many hits per second.
 // On top of that:
 // - Beat (E.beat, beatTracker.js): tempo, a beat clock and the beat of the bar.
-// - Pulse (E.pulse, E.pulseEvent): what the picture pulses with. With a clear beat it
-//   comes from the beat clock, so it lands on every beat, the 1 of the bar a little
-//   stronger, and a bass note between the beats only gives a small push. Without a
-//   clear beat it comes from the kicks as they are detected.
+// - Pulse (E.pulse, E.pulseEvent): what the picture and the lights pulse with. Always a
+//   hit that was heard, never one the clock only expects. With a clear beat, hits on it
+//   count fully and a bass note between the beats only gives a small push.
 // - Drive: the character of the music from calm (0) to peak (1), read from rhythmic
-//   density and kick hardness rather than loudness.
+//   density and kick hardness, and less in the quiet parts of the song.
 // - Intensity (E.intensity): how loud the music sounds against its own loud moments,
 //   over all frequencies. Techno and Schranz often take the low end out while claps and
 //   hi-hats go on at the same loudness; bass alone must not decide how much energy
-//   there is.
+//   there is. Its ceiling sinks slowly, so a quiet part of a song stays a quiet part.
+//   E.presence is the same without memory: 0 as soon as the music stops.
 // - Percussion (E.perc): how clearly claps, hi-hats and other percussion carry the beat
 //   on their own while the bass is out. 0 whenever bass or kick play.
 // - Body (E.body): what the size of the picture follows: the bass meter, and where the
@@ -37,7 +37,7 @@
 // instead of being amplified to full scale. Each band is measured on its own, so
 // the bass coming in does not lift the mids and highs.
 
-import { createBeatTracker, updateBeat, startBar, resetBeat, scaleTempo } from './beatTracker.js';
+import { createBeatTracker, updateBeat, phaseFrom, startBar, resetBeat, scaleTempo } from './beatTracker.js';
 
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 export const ema = (cur, target, dt, tau) => cur + (target - cur) * (1 - Math.exp(-dt / tau));
@@ -71,6 +71,10 @@ const MIN_SPAN = 9;
 const METER_ATTACK = [0.006, 0.01, 0.004]; // seconds, bass mid high
 const METER_RELEASE = [0.09, 0.12, 0.07];
 const OFF_BEAT = 0.55; // pulse of a hit between the beats, against one on the beat
+const DUE = 0.06; // seconds around a beat of the clock in which a hit counts as that beat
+const SOFT_MIN = [1, 0.9, 0.7], SOFT_RATIO = 1.4; // how clear a hit has to be there (bass, mid, high)
+const PERC_BEAT = 0.65; // pulse of a beat that only percussion plays
+const LOUD_FALL = 0.08; // dB per second the loudness ceiling sinks: a breakdown of a minute stays quiet
 
 function onsetDetector() {
   return { avg: 0, armed: true, last: -10, times: [], ref: null };
@@ -92,7 +96,7 @@ export function createEngine() {
     eFast: 0, eMed: 0, eLong: 0, warm: 0, bassSlow: 0, thinFor: 0, lastThin: 0, sinceThin: 10,
     armed: true, cooldown: 0, dropHold: 0, dropStart: -10, dropEvent: false, drops: 0,
     drive: 0.3,
-    lCeil: null, intensity: 0, perc: 0, body: 0, hitRate: 0,
+    lCeil: null, loudP: 0, intensity: 0, presence: 0, perc: 0, body: 0, hitRate: 0,
     silentFor: 0, silent: true,
   };
 }
@@ -159,10 +163,19 @@ export function updateEngine(E, raw, dt, options = DEFAULT_ENGINE_OPTIONS) {
     const top = Math.max(E.ceil[i], E.gCeil + TYPICAL_SHARE[i]) - gainDb;
     E.level[i] = clamp(1 - (top - vals[i]) / o.range) * fade;
   }
-  // Intensity: loudness as heard, against its own ceiling.
+  // Intensity: loudness as heard, against its own ceiling. Averaged over 0.4 s as power,
+  // like the momentary loudness of a LUFS meter: sharp hits with air between them
+  // (percussion alone) sound louder than the average of their decibels.
   const loud = raw.loud ?? raw.total;
-  if (!quiet) E.lCeil = ceiling(E.lCeil, loud, dt, fall);
-  E.intensity = follow(E.intensity, quiet ? 0 : clamp(1 - (E.lCeil - loud) / o.range) * fade, dt, 0.1, 0.5);
+  if (!quiet) {
+    const p = Math.pow(10, loud / 10);
+    E.loudP = E.lCeil === null ? p : ema(E.loudP, p, dt, 0.4);
+    E.lCeil = ceiling(E.lCeil, 10 * Math.log10(E.loudP + 1e-30), dt, o.autoGain ? LOUD_FALL : 0);
+  }
+  const share = (dB) => (quiet ? 0 : clamp(1 - (E.lCeil - dB) / o.range) * fade);
+  E.intensity = follow(E.intensity, quiet ? 0 : share(10 * Math.log10(E.loudP + 1e-30)), dt, 0.05, 0.1);
+  // The same without memory: gone within a tenth of a second when the music stops.
+  E.presence = follow(E.presence, share(loud), dt, 0.02, 0.08);
   const sm = o.smoothing;
   // Held level: the hit gate below and the meters' presence check use it.
   for (let i = 0; i < 3; i++) E.held[i] = quiet ? 0 : Math.max(E.level[i], E.held[i] - dt / 0.5);
@@ -223,33 +236,36 @@ export function updateEngine(E, raw, dt, options = DEFAULT_ENGINE_OPTIONS) {
   E.punch *= Math.exp(-dt * 6.5);
   E.snap *= Math.exp(-dt * 8);
   E.sparkle *= Math.exp(-dt * 12);
-  // Beat clock and the picture's pulse.
-  const B = updateBeat(E.beat, {
-    bass: flux.bass * present(0), mid: flux.mid, high: flux.high,
-    perc: Math.max(flux.mid * present(1), flux.high * present(2)),
-  }, dt, quiet);
+  // Beat clock and the picture's pulse. Every pulse is a hit that was really heard: the
+  // clock never makes one up, so when the music drops out for a beat, picture and lights
+  // do too. The clock only helps to listen, by saying where a beat is due: there a softer
+  // hit is enough (a kick buried in distortion, a clap or hi-hat while the kick is out),
+  // and a hit elsewhere counts less.
+  const heard = [flux.bass * present(0), flux.mid * present(1), flux.high * present(2)];
+  const B = updateBeat(E.beat, { bass: heard[0], mid: flux.mid, high: flux.high, perc: Math.max(heard[1], heard[2]) }, dt, quiet);
   E.locked = B.state !== 'search';
   E.pulseEvent = false;
-  if (E.locked) {
-    // The picture only pulses as far as there is still a beat to hear: it fades out
-    // when neither bass nor percussion carries one. Held through a breakdown, the clock keeps counting silently.
-    const gain = B.state === 'locked' ? Math.max(clamp(B.bassHold / 0.6), clamp(B.percHold / 0.6) * E.intensity) : 0;
-    if (B.event && gain > 0.05) {
-      E.pulse = Math.max(E.pulse, (B.downbeat ? 1 : 0.85) * Math.max(0.6, E.crest) * gain);
-      E.pulseEvent = true;
-      E.pulseT = E.now;
-    }
-    // A kick right at the beat may make it stronger; a hit between the beats (a bass
-    // note, an offbeat) only gives a small push.
-    if (E.kickEvent) {
-      const fromBeat = Math.min(E.now - B.lastEvent, B.period - (E.now - B.lastEvent));
-      E.pulse = Math.max(E.pulse, (fromBeat < 0.07 ? 1 : OFF_BEAT) * (0.35 + 0.65 * kick));
-    }
-  } else if (E.kickEvent) {
-    E.pulse = Math.max(E.pulse, 0.35 + 0.65 * kick);
-    E.pulseEvent = true;
-    E.pulseT = E.now;
+  const onClock = B.state === 'locked';
+  const fromBeat = phaseFrom(B, 0) * B.period; // seconds
+  const due = onClock && Math.abs(fromBeat) < DUE;
+  const softDue = (s) => s > -0.015 && s < DUE; // what comes before the beat is a bass note or a voice
+  let hit = 0;
+  if (E.kickEvent) {
+    // The first kick after a gap is a beat wherever the clock stands.
+    const full = !onClock || due || E.now - E.pulseT > 1.4 * B.period;
+    hit = (full ? 1 : OFF_BEAT) * (0.35 + 0.65 * kick);
+    E.pulseEvent = full && E.now - E.pulseT > 0.12; // its attack may already have pulsed
+  } else if (onClock && E.now - E.pulseT > 0.6 * B.period) {
+    const soft = (i) => heard[i] > Math.max(SOFT_MIN[i], SOFT_RATIO * [E.kick, E.snare, E.hat][i].avg);
+    const percBeat = PERC_BEAT * Math.max(B.bassHold, clamp(B.percHold / 0.6) * E.intensity);
+    if (softDue(fromBeat) && soft(0)) hit = 0.75;
+    else if (softDue(fromBeat) && (soft(1) || soft(2))) hit = percBeat;
+    // Percussion alone may have its strongest hit between the beats.
+    else if (E.perc > 0.5 && softDue(phaseFrom(B, B.percPhase) * B.period + 0.02) && (soft(1) || soft(2))) hit = percBeat;
+    E.pulseEvent = hit > 0.1;
   }
+  E.pulse = Math.max(E.pulse, hit);
+  if (E.pulseEvent) E.pulseT = E.now;
   // Fades before the next beat, also at fast tempos.
   E.pulse *= Math.exp(-dt / (E.locked ? Math.min(0.154, 0.33 * B.period) : 0.154));
 
@@ -257,10 +273,10 @@ export function updateEngine(E, raw, dt, options = DEFAULT_ENGINE_OPTIONS) {
   E.snareRate = E.snare.times.length / 4;
   E.hatRate = E.hat.times.length / 4;
 
-  // While percussion carries the beat, its beats stand in for the missing kicks.
+  // While percussion carries the beat, its hits stand in for the missing kicks.
   E.perc = ema(E.perc, B.state === 'locked' ? clamp(B.percHold / 0.6) * (1 - B.bassHold) : 0, dt, 0.3);
-  E.hitRate = Math.max(E.kickRate, E.perc / B.period);
-  E.body = Math.max(E.meter[0], E.perc * E.intensity * (0.35 + 0.65 * E.pulse));
+  E.hitRate = Math.max(E.kickRate, 0.8 * E.perc / B.period);
+  E.body = Math.max(E.meter[0], E.perc * E.presence * (0.35 + 0.65 * E.pulse));
 
   // Energy on three time scales. Weighted toward bass: a drop is the low end slamming
   // back in, a riser in the highs must not count.
@@ -302,9 +318,17 @@ export function updateEngine(E, raw, dt, options = DEFAULT_ENGINE_OPTIONS) {
   // Drive: calm (0) to peak (1).
   const activity = 0.5 * clamp(E.hitRate / 2.2) + 0.3 * clamp(E.hatRate / 6) + 0.2 * E.crest;
   const target = E.silent ? 0.15
-    : clamp((0.08 + 0.92 * activity) * (0.6 + 0.4 * Math.max(E.eMed, E.perc * E.intensity)) + (E.dropHold > 0 ? 0.25 : 0));
+    : clamp((0.5 + 0.5 * clamp(E.intensity / 0.85)) * (0.08 + 0.92 * activity) * (0.6 + 0.4 * Math.max(E.eMed, E.perc * E.intensity)) + (E.dropHold > 0 ? 0.25 : 0));
   E.drive = ema(E.drive, target, dt, 2.5);
   return E;
+}
+
+// The momentary loudness in dB, or null while nothing plays.
+export const loudnessOf = (E) => (E.silentFor > 0 || E.lCeil === null ? null : 10 * Math.log10(E.loudP + 1e-30));
+
+// How loud this song gets is known from last time: what is quieter now counts as quiet.
+export function expectLoudness(E, dB) {
+  if (E.lCeil !== null && dB > E.lCeil) E.lCeil = dB;
 }
 
 const MOODS = [[0.38, 'Ruhig'], [0.55, 'Groove'], [0.78, 'Energie'], [2, 'Peak']];

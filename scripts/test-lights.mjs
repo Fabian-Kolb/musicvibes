@@ -158,6 +158,7 @@ function run(seconds, setup, opts = {}, segments = 10) {
   const out = [];
   for (let f = 0; f < seconds * 60; f++) {
     E.now += dt;
+    E.presence = 1; E.intensity = 1;
     E.silent = false; E.kickEvent = false; E.snareEvent = false; E.hatEvent = false; E.dropEvent = false;
     setup(E, V, f * dt);
     const frames = computeLights(L, E, V, P, S, dt, [{ ip: '192.168.0.9', mode: 'segments', segments }], rnd);
@@ -181,7 +182,7 @@ await check('Lights show the palette colours at full colour, flowing along the s
 await check('Bass makes the lights brighter, silence dims them', () => {
   const quiet = lum(run(3, (E) => { E.bass = 0; }).at(-1).colors);
   const loud = lum(run(3, (E) => { E.bass = 1; }).at(-1).colors);
-  const silent = lum(run(3, (E) => { E.silent = true; }).at(-1).colors);
+  const silent = lum(run(3, (E) => { E.silent = true; E.presence = 0; }).at(-1).colors);
   assert.ok(loud > quiet * 1.4 && silent < quiet, `quiet ${quiet.toFixed(3)} loud ${loud.toFixed(3)} silent ${silent.toFixed(3)}`);
 });
 
@@ -195,6 +196,13 @@ await check('Each kick is a clear flash of brightness that drops again before th
   const k = rows.findIndex((r, i) => i > 120 && r.pulse === r.t);
   const peak = rows.slice(k, k + 20).reduce((m, r, i) => (lum(r.colors) > lum(rows[k + m].colors) ? i : m), 0);
   assert.ok(peak <= 4, `peak ${peak} frames after the kick`);
+});
+
+await check('The strip goes dark within 0.2 s when the music drops out, and is back with the next kick', () => {
+  const rows = run(6, (E) => { const out = E.now > 4 && E.now < 4.8; E.presence = out ? 0 : 1; E.bass = 0.8; E.drive = 0.8; E.kickRate = 2.2; E.kickEvent = !out && Math.round(E.now * 60) % 24 === 0; E.punch = 1; });
+  const mean = (a, b) => { const r = rows.filter((x) => x.t >= a && x.t < b); return r.reduce((s, x) => s + lum(x.colors), 0) / r.length; };
+  assert.ok(mean(4.2, 4.78) < mean(3, 4) * 0.3, `playing ${mean(3, 4).toFixed(3)}, dropout ${mean(4.2, 4.78).toFixed(3)}`);
+  assert.ok(mean(4.8, 5.8) > mean(3, 4) * 0.8, `back at ${mean(4.8, 5.8).toFixed(3)}`);
 });
 
 await check('Every effect gives its own picture; waves run from the middle outward', () => {
@@ -222,7 +230,7 @@ await check('Every effect gives its own picture; waves run from the middle outwa
 
 await check('Meter: more bass lights more segments', () => {
   const lit = (bass) => run(3, (E) => { E.bass = bass; }, { lightEffect: 'meter', lightSparkle: false }).at(-1).colors
-    .filter((x) => segLum(x) > 0.08).length;
+    .filter((x) => segLum(x) > 0.035).length;
   assert.ok(lit(1) > lit(0.1), `bass 1: ${lit(1)} segments, bass 0.1: ${lit(0.1)}`);
 });
 

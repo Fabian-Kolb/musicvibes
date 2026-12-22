@@ -15,6 +15,20 @@ Format:
 
 ---
 
+## 2026-12-22 (2) · Claude · `claude/project-thread-ejh14r`
+
+**Geändert:** Nach Fabians Hinweis: bei einem Aussetzer pulsierten Bild und LEDs weiter. Der erste Stand dieses Branches (`32dec32`) hatte das verschlimmert.
+- Pulse kommen nur noch von gehörten Schlägen, die Takt-Uhr senkt nur die Schwelle (`audioEngine.js`, `beatTracker.js`, `lightSync.js`). 350 Aussetzer in 15 echten Techno-Tracks, falsche Pulse Bild/LED: vorher 346/0, `32dec32` 626/626, jetzt 0/0. Der erste Schlag danach sitzt in 319 von 350 Fällen (vorher 160).
+- LEDs folgen der Energie des Songs (`E.intensity`, `E.presence`). Korrelation LED-Helligkeit zu Lautheit: Hip-Hop −0,08 → 0,68, Techno −0,07 → 0,49.
+- Neu: `src/state/songProfile.js` merkt sich den Lautstärke-Verlauf pro Song.
+- Einschlafen bleibt behoben: Bild steht 8,2 % → 0,6 %, LEDs 10,3 % → 2,0 % der lauten Zeit.
+- Preis: Der Hintergrundpuls kommt ~16 ms nach dem Schlag statt kurz davor. Bild nach Kick: Glas 35 ms (vorher 31), Minimal/Flächen 24 ms (vorher 18), Grenze 45 ms.
+
+**Offen:**
+- Fabians Test mit seinen Songs und der echten LED-Kette, Techno und Hip-Hop.
+- Wird das Fenster mitten im Song geschlossen, wird dessen Verlauf nicht gespeichert.
+- Abspielposition aus Windows (SMTC Timeline) würde den Vergleich auch nach einem Sprung im Song erlauben; nicht gebaut.
+
 ## 2026-12-22 · Claude · `claude/project-thread-ejh14r` (von `feat/liquid-glass-ui`)
 
 **Geändert:** Bild und LEDs schlafen in gleichbleibend lauten Techno-/Schranz-Parts nicht mehr ein.
