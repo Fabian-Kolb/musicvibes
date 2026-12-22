@@ -33,7 +33,15 @@ neue Technik“ gewählt.
 Leiste 4,2 → 2,9 ms, mit offenem Panel 11,2 → 5,3 ms; samt Visualizer (40 %
 Auflösung) mit Panel 86 → 77 ms.
 
-**Offen:** Messung und Sichtprüfung auf Fabians PC.
+**Gemessen auf Fabians Laptop** (RTX 3060 Laptop + Intel UHD, 1080p, 144 Hz,
+Fenster, Qualität „medium“, nvidia-smi Last × Takt): mit sichtbarer Oberfläche
+Minimal 24–34 % und Glas 14–22 % weniger Grafiklast. FPS alt 137–144, neu
+143–144. Starkes Ruckeln war auch mit der alten Version nicht nachstellbar.
+Die Prozentangabe von `measure-ui.cjs` allein reicht nicht, weil die Karte ihren
+Takt anpasst; das Messfenster darf nicht minimiert werden (Skript wartet sonst).
+
+**Offen:** Sichtprüfung durch Fabian. In welcher Lage ruckelt es bei ihm
+(Vollbild, Akku, zweiter Bildschirm, Intel-Grafik statt RTX)?
 
 ## 2026-11-23 · Gemini (Antigravity Swarm) · main + feat/liquid-glass-ui
 
