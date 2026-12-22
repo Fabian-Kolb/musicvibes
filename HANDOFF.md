@@ -15,6 +15,26 @@ Format:
 
 ---
 
+## 2026-12-22 · Claude · `claude/project-thread-0jj5m0` (von `feat/liquid-glass-ui`)
+
+**Anlass:** Fabian: „Liquid Glass Performance nicht gut“. Er hat „gleicher Look,
+neue Technik“ gewählt.
+
+**Geändert:**
+- Lichtbrechung der Oberfläche im Visualizer statt per `backdrop-filter`
+  (Details in `AGENTS.md` → UI-Redesign). Look im Bildvergleich praktisch gleich.
+- Vorschaubilder: außerhalb des sichtbaren Bereichs pausiert, Thumbnails mit 15
+  statt 30 Bildern pro Sekunde. `App` rendert nicht mehr 10× pro Sekunde neu.
+- Qualität „Auto“ macht das Bild nicht mehr unscharf, wenn nur die Oberfläche
+  bremst; Schlieren bleiben beim Wechsel der Auflösung erhalten.
+- Neu: `scripts/test-quality.mjs` (in `npm test`), `scripts/measure-ui.cjs`.
+
+**Gemessen** (Cloud ohne Grafikkarte, 1080p, Zeit pro Bild): Zusammensetzen mit
+Leiste 4,2 → 2,9 ms, mit offenem Panel 11,2 → 5,3 ms; samt Visualizer (40 %
+Auflösung) mit Panel 86 → 77 ms.
+
+**Offen:** Messung und Sichtprüfung auf Fabians PC.
+
 ## 2026-11-23 · Gemini (Antigravity Swarm) · main + feat/liquid-glass-ui
 
 **Geändert (`main`, Commit `7bef3e5`):** `origin/claude/project-thread-y9iola` (`82defae`, Takt-Uhr & Takt-Ansicht) per Fast-Forward in `main` gemergt; gemeinsamen Agenten-Kontext (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `HANDOFF.md`, `.agent/rules/agents-md.md`), Skill `.agent/skills/govee-lights/SKILL.md`, `design/liquid-glass/` und `.gitignore` (`/skills`) committet und nach `origin/main` gepusht.

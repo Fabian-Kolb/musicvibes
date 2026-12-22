@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { X, RotateCcw, Trash2, Search, Plus, ChevronDown, ChevronUp } from 'lucide-react';
 import LiquidGlass from './LiquidGlass';
 import { Range, Toggle, Segmented, Select, ColorField, Meter } from './controls';
@@ -1374,6 +1374,15 @@ function SysTab({ s }) {
   );
 }
 
+function useMediaQuery(query) {
+  const subscribe = useCallback((fn) => {
+    const mq = window.matchMedia(query);
+    mq.addEventListener('change', fn);
+    return () => mq.removeEventListener('change', fn);
+  }, [query]);
+  return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches);
+}
+
 export default function SettingsPanel({ open, onClose }) {
   const s = useSettings();
   const [tab, setTab] = useState('look');
@@ -1405,6 +1414,8 @@ export default function SettingsPanel({ open, onClose }) {
   };
 
   const isPeeking = open && peeking;
+  // Up to 900 px the panel covers the dock and the meters, so the browser has to blur them.
+  const overlapsUi = useMediaQuery('(max-width: 900px)');
 
   return (
     <LiquidGlass
@@ -1413,6 +1424,7 @@ export default function SettingsPanel({ open, onClose }) {
       surface="dense"
       radius={28}
       refract={open}
+      backdrop={overlapsUi ? 'css' : 'canvas'}
       aria-label="Einstellungen"
       aria-hidden={!open}
       inert={!open}

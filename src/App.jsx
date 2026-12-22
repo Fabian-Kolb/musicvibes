@@ -71,11 +71,17 @@ function Hud({ s, uiHandlers }) {
   );
 }
 
+// Own component: the live values change ten times per second, and only this line needs them.
+function Fps({ softwareGl }) {
+  const { fps } = useStore(liveStore);
+  return <div className="fps">{fps} FPS{softwareGl ? ' · Grafik ohne GPU' : ''}</div>;
+}
+
 function Notice() {
   const audio = useStore(audioStore);
   if (audio.state === 'needs-gesture') {
     return (
-      <LiquidGlass className="notice" surface="dense" radius={26} refract>
+      <LiquidGlass className="notice" surface="dense" radius={26} refract backdrop="css">
         <h1>Desktop-Ton verbinden</h1>
         <p>Im Browser muss Chrome einmal fragen. Wähle im Dialog <b>Gesamter Bildschirm</b> und setze das Häkchen bei <b>Systemaudio teilen</b>. Das Bild selbst wird nicht aufgenommen.</p>
         <button type="button" className="lg-btn primary" onClick={() => startSource(settingsStore.get().source, { userGesture: true })}>Desktop-Audio starten</button>
@@ -85,7 +91,7 @@ function Notice() {
   }
   if (audio.state === 'error') {
     return (
-      <LiquidGlass className="notice" surface="dense" radius={26} refract>
+      <LiquidGlass className="notice" surface="dense" radius={26} refract backdrop="css">
         <h1>Kein Ton verbunden</h1>
         <p>{audio.message}</p>
         <button type="button" className="lg-btn primary" onClick={() => startSource(settingsStore.get().source, { userGesture: true })}>Erneut versuchen</button>
@@ -124,7 +130,7 @@ function StartWarning() {
 
   return (
     <dialog ref={dialogRef} className="lg-dialog" aria-labelledby="warn-title" aria-describedby="warn-text" onClose={handleClose}>
-      <LiquidGlass className="notice warning" surface="dense" radius={26} refract>
+      <LiquidGlass className="notice warning" surface="dense" radius={26} refract backdrop="css">
         <h1 id="warn-title">Achtung: Lichtblitze</h1>
         <p id="warn-text">VibSync kann schnelle Lichtblitze und flackerndes Licht erzeugen, auf dem Bildschirm und auf angeschlossenen Lichtern. Bei Menschen mit lichtempfindlicher Epilepsie können solche Blitze Anfälle auslösen. Ist jemand im Raum betroffen, lass den Strobe aus oder schalte unter Einstellungen → Effekte die Sicherheitsgrenze ein.</p>
         <label className="check"><input type="checkbox" checked={hide} onChange={(e) => setHide(e.target.checked)} /> Beim Start nicht mehr anzeigen</label>
@@ -136,7 +142,6 @@ function StartWarning() {
 
 export default function App() {
   const s = useSettings();
-  const live = useStore(liveStore);
   const media = useStore(mediaStore);
   const [panel, setPanel] = useState(false);
   const [idle, setIdle] = useState(false);
@@ -235,7 +240,7 @@ export default function App() {
       <Hud s={s} uiHandlers={uiHandlers} />
       {s.beatPanel && <BeatPanel onClose={() => setSetting('beatPanel', false)} uiHandlers={uiHandlers} />}
       <div className="top-right">
-        {s.showFps && <div className="fps">{live.fps} FPS{softwareGl ? ' · Grafik ohne GPU' : ''}</div>}
+        {s.showFps && <Fps softwareGl={softwareGl} />}
         {mediaSupported && <NowPlaying mode={s.nowPlaying} idle={idle} uiHandlers={uiHandlers} />}
       </div>
       <Notice />

@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import { createEngine, resetEngine, updateEngine, moodOf, beatControl } from '../engine/audioEngine';
 import { createRenderer } from '../render/renderer';
 import { computeFrame, createVisualState } from '../render/frame';
+import { readGlass } from '../render/glassSurfaces';
+import { nextScale } from '../render/quality';
 import { read, sourceVersion } from '../audio/controller';
 import { SILENT_FRAME } from '../audio/analysis';
 import { settingsStore, liveStore, lightStore, mediaStore } from '../state/store';
@@ -110,6 +112,7 @@ export default function Visualizer() {
       if (S.fpsLimit > 0 && now - last < 1000 / S.fpsLimit - 2) return;
       const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000));
       last = now;
+      const surfaces = readGlass();
 
       if (sourceVersion() !== seenVersion) {
         seenVersion = sourceVersion();
@@ -158,15 +161,13 @@ export default function Visualizer() {
           const budget = S.fpsLimit > 0 ? 1 / S.fpsLimit : 1 / 60;
           // Glass has fine highlights that turn blocky below half resolution.
           const minScale = S.style === 'glass' ? 0.5 : 0.35;
-          if (frameEma > budget * 1.33 && scale > minScale) scale -= 0.05;
-          else if (scale < minScale) scale = minScale;
-          else if (frameEma < budget * 1.05 && scale < 0.75) scale += 0.05;
+          scale = nextScale(scale, { frame: frameEma, budget, gpu: renderer.gpuTime(), min: minScale });
         }
       } else {
         scale = QUALITY_SCALE[S.quality] || 0.6;
       }
       renderer.resize(scale);
-      renderer.render(P);
+      renderer.render(P, surfaces);
 
       meterValues.bass = E.meter[0]; meterValues.mid = E.meter[1]; meterValues.high = E.meter[2]; meterValues.drive = E.drive;
       pushMeters(meterValues);

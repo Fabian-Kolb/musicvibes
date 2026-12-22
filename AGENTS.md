@@ -108,6 +108,15 @@ Stand 2026-11-23, **auf Branch `feat/liquid-glass-ui` umgesetzt** (wartet auf Fa
     `backdrop-filter: url()` (nur auf Top-Level-Flächen über dem Canvas) plus
     2×-Spekularrand (oben links stark, unten rechts weicher, keine 1-px-Linie)
     und LRU-Cache.
+  - **Seit 2026-12-22 zeichnet der Visualizer die Brechung selbst**
+    (`src/render/glassSurfaces.js` meldet die Flächen, `GLASS_FS` in
+    `shaders.js`, `drawGlass` im Renderer). `backdrop-filter: url()` musste der
+    Browser je Fläche und Bild neu rechnen. Der CSS-Weg bleibt über
+    `backdrop="css"` für Flächen, die über anderen Teilen der Seite liegen
+    (Meldungen, Dialog, Panel bis 900 px Breite): das Canvas kennt nur sein Bild.
+  - Kosten messen: `npx electron scripts/measure-ui.cjs [dist-Ordner …]`.
+  - Qualität „Auto“ (`src/render/quality.js`) senkt die Auflösung nur, wenn die
+    Grafikkarte laut Zeitmessung wirklich am Bild hängt.
   - 5-Tab-Einstellungs-Panel (Bild, Reaktion, Effekte, Licht, System) mit
     persistenter Szenenleiste, Live-Canvas-Thumbnails & Regler-Vorschauen,
     24-LED-Vorschau, inline Bandmetern, Fachreglern unter „Mehr“, Peek-Modus
